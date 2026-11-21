@@ -11,12 +11,11 @@
  * @typedef {{member: string, advice: string}} GroupAdvice
  *
  * @typedef {object} Air
- * @property {AqiIndex} index
+ * @property {AqiIndex} index its `category` is the official wording, in the plan's language
  * @property {string} dominantPollutant
  * @property {Pollutant[]} pollutants
  * @property {string} healthAdvice
- * @property {number} severity
- * @property {string} severityLabel
+ * @property {number} severity 0 (clean) to 5 (severe), on one scale for every index
  * @property {ForecastHour[]} forecast
  *
  * @typedef {object} CommuteAlternative
@@ -28,7 +27,9 @@
  * @property {number} pm25SavedGWeek
  *
  * @typedef {object} CommuteImpact
+ * @property {string} mode
  * @property {string} label
+ * @property {string} trip finishes "over 100 km ...", e.g. "alone in a petrol car"
  * @property {number} weeklyKm
  * @property {number} co2KgWeek
  * @property {number} pm25GWeek
@@ -46,7 +47,8 @@
  * @property {Array<{swap: string, impact: string}>} alternatives
  *
  * @typedef {object} PlanResult The response of POST /api/plan.
- * @property {{label: string, lat: number, lng: number, utcOffsetMinutes: number}} location
+ * @property {{label: string, lat: number, lng: number, timeZone: string | null, utcOffsetMinutes: number}} location
+ *   timeZone is the place's IANA zone, or null when the server could not look it up
  * @property {Air} air
  * @property {Impact} impact
  * @property {GroupAdvice[]} groupAdvice

@@ -52,6 +52,21 @@ describe('api client', () => {
     await expect(createPlan(PLAN_REQUEST)).rejects.toThrow('Something went wrong. Please try again.');
   });
 
+  it('treats a successful reply whose body cannot be read as a failure, not as an empty answer', async () => {
+    const cutOff = new TypeError('network error');
+    vi.stubGlobal('fetch', async () => ({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw cutOff;
+      },
+    }));
+    await expect(findPlace('Delhi')).rejects.toMatchObject({
+      message: expect.stringMatching(/cut off/),
+      cause: cutOff,
+    });
+  });
+
   it('explains a timeout and keeps the original error as the cause', async () => {
     const timeout = Object.assign(new Error('timed out'), { name: 'TimeoutError' });
     vi.stubGlobal('fetch', async () => {

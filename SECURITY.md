@@ -14,8 +14,9 @@ The deployed app at https://smogwise-295478535981.asia-south1.run.app and the co
 ## How the app is protected
 
 See the Security section of the [README](README.md): strict Content Security Policy, schema validation on
-every request, per-client and global rate limits on the paid model calls, restricted API keys held in
-Secret Manager, and a non-root container.
+every request, per-client rate limits, hourly budgets on every paid Google call, restricted API keys held
+in Secret Manager, and a non-root container. The budgets are kept in memory on each instance, not shared:
+with Cloud Run capped at 3 instances, the service-wide ceiling is three times each instance's budget.
 
 ## Supported versions
 

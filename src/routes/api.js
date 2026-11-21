@@ -27,15 +27,18 @@ function parseOrThrow(schema, input) {
  * @param {{
  *   airQuality: import('../types.js').AirQualityService,
  *   geocoder: import('../types.js').Geocoder,
+ *   timeZones: import('../types.js').TimeZoneService,
  *   assistant: import('../types.js').Assistant,
  *   limiters: ReturnType<typeof import('../middleware/rateLimits.js').createRateLimiters>,
  * }} deps
  */
-export function createApiRouter({ airQuality, geocoder, assistant, limiters }) {
+export function createApiRouter({ airQuality, geocoder, timeZones, assistant, limiters }) {
+  const services = { airQuality, timeZones };
   const api = express.Router();
-  // Limits run before the body is parsed, so rejected requests cost almost nothing.
+  // Per-client limits run before the body is parsed, so rejected requests cost almost nothing. The hourly
+  // budgets on paid Google calls are charged inside the services, only when a call is actually made.
   api.use(limiters.general);
-  api.use(['/plan', '/chat'], limiters.model, limiters.budget);
+  api.use(['/plan', '/chat'], limiters.model);
   api.use(express.json({ limit: JSON_BODY_LIMIT }));
   api.use((_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -48,7 +51,7 @@ export function createApiRouter({ airQuality, geocoder, assistant, limiters }) {
   });
 
   api.post('/plan', async (req, res) => {
-    const context = await buildContext(airQuality, parseOrThrow(planRequestSchema, req.body));
+    const context = await buildContext(services, parseOrThrow(planRequestSchema, req.body));
     const plan = await assistant.generatePlan(context);
     res.json({
       location: context.location,
@@ -61,7 +64,7 @@ export function createApiRouter({ airQuality, geocoder, assistant, limiters }) {
 
   api.post('/chat', async (req, res) => {
     const { question, history, ...request } = parseOrThrow(chatRequestSchema, req.body);
-    const context = await buildContext(airQuality, request);
+    const context = await buildContext(services, request);
     res.json({ answer: await assistant.answer(context, question, history) });
   });
 

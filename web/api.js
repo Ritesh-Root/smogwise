@@ -25,7 +25,15 @@ async function request(path, body) {
       { cause: error },
     );
   }
-  const data = await response.json().catch(() => ({}));
+  let data;
+  try {
+    data = await response.json();
+  } catch (error) {
+    // An error page without JSON still gets the generic message below; a successful status with a
+    // body that cannot be read (the connection dropped mid-reply) must not pass as an empty answer.
+    if (response.ok) throw new Error('The reply from SmogWise was cut off. Please try again.', { cause: error });
+    data = {};
+  }
   if (!response.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
   return data;
 }

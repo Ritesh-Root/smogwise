@@ -147,6 +147,38 @@ describe('building a plan', () => {
     expect(planCalls(calls)[0].body.profile.language).toBe('hi');
     expect(await screen.findByRole('heading', { name: 'आज की आपकी योजना' })).toBeInTheDocument();
   });
+
+  it('starts a new conversation with each new plan, so old answers never carry over to another profile', async () => {
+    const { user, calls } = setup([['api/chat', 200, { answer: 'Wear an N95 mask.' }]]);
+    await buildPlan(user);
+    await user.click(await screen.findByRole('button', { name: 'Which mask should we use?' }));
+    expect(await screen.findByText('Wear an N95 mask.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: /Hindi/ }));
+    await user.click(submit());
+    await waitFor(() => expect(planCalls(calls)).toHaveLength(2));
+    await screen.findByRole('heading', { name: 'आज की आपकी योजना' });
+    expect(screen.queryByText('Wear an N95 mask.')).toBeNull();
+  });
+
+  it('does not build a plan while a number field holds text it rejected, and focuses that field', async () => {
+    const { user, calls } = setup();
+    await user.type(placeField(), 'Delhi');
+    const days = screen.getByLabelText(/Days per week/);
+    await user.clear(days);
+    await user.type(days, '1.5');
+    await user.tab();
+    await waitFor(() => expect(days).toHaveAttribute('aria-invalid', 'true'));
+    await user.click(submit());
+    await waitFor(() => expect(days).toHaveFocus());
+    expect(planCalls(calls)).toHaveLength(0);
+
+    await user.clear(days);
+    await user.type(days, '2');
+    await user.click(submit());
+    await waitFor(() => expect(planCalls(calls)).toHaveLength(1));
+    expect(planCalls(calls)[0].body.profile.commuteDays).toBe(2);
+  });
 });
 
 describe('copying the plan', () => {
@@ -189,6 +221,20 @@ describe('use my location', () => {
     useLocation((_success, failure) => failure(new Error('denied')));
     await user.click(screen.getByRole('button', { name: 'Use my location' }));
     expect((await screen.findAllByText(/We could not get your location/)).length).toBeGreaterThan(0);
+  });
+
+  it('keeps a place the user typed while their location was still being looked up', async () => {
+    const { user } = setup([['lat=', 200, { lat: 19.07, lng: 72.87, label: 'Mumbai, Maharashtra, India' }]]);
+    let reportPosition;
+    useLocation((success) => {
+      reportPosition = () => success({ coords: { latitude: 19.07, longitude: 72.87 } });
+    });
+    await user.click(screen.getByRole('button', { name: 'Use my location' }));
+    await user.type(placeField(), 'Pune');
+    reportPosition();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(placeField()).toHaveValue('Pune');
+    expect(screen.queryByText(/Location set to Mumbai/)).toBeNull();
   });
 
   it('explains when the browser has no location support', async () => {

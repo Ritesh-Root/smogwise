@@ -13,7 +13,9 @@ const MEMBER_LABELS = Object.fromEntries(HOUSEHOLD_OPTIONS.map((option) => [opti
 
 /**
  * Headline tile: current index, what it means, health advice (general and for this household), and pollutant levels.
- * `language` is the language of the advice text that comes from the Air Quality API.
+ * The heading is the index's own category from the Air Quality API (e.g. "Unhealthy air quality for sensitive
+ * groups" on the US scale), so it always matches the official wording. `language` is the language of that
+ * category and of the advice text, both of which come from the API.
  * @param {{
  *   location: import('../types.js').PlanResult['location'],
  *   air: import('../types.js').Air,
@@ -25,6 +27,12 @@ export function AirNow({ location, air, groupAdvice, language }) {
   const dominant = air.pollutants.find((p) => p.code === air.dominantPollutant);
   const readings = air.pollutants.filter((p) => p.value !== null);
   const badge = SEVERITY_BADGES[air.severity] ?? SEVERITY_BADGES.at(-1);
+  const notes = [
+    dominant && `Main pollutant: ${dominant.name}.`,
+    !air.index.higherIsWorse && 'On this index 100 is the cleanest air.',
+  ]
+    .filter(Boolean)
+    .join(' ');
   return (
     <Card padding={6}>
       <VStack gap={4}>
@@ -37,13 +45,12 @@ export function AirNow({ location, air, groupAdvice, language }) {
             {air.index.aqi}
           </Text>
           <VStack gap={1}>
-            <Heading level={2}>{`${air.severityLabel} air quality`}</Heading>
-            <Text type="supporting">
-              {`${air.index.name}${dominant ? `. Main pollutant: ${dominant.name}` : ''}`}
-              {air.index.higherIsWorse ? '' : '. On this index 100 is the cleanest air.'}
-            </Text>
+            <Heading level={2}>
+              {air.index.category ? <span lang={language}>{air.index.category}</span> : 'Air quality now'}
+            </Heading>
+            {notes && <Text type="supporting">{notes}</Text>}
           </VStack>
-          <Badge variant={badge} label={<span lang={language}>{air.index.category || air.severityLabel}</span>} />
+          <Badge variant={badge} label={air.index.name} />
         </HStack>
         {air.healthAdvice && <Text lang={language}>{air.healthAdvice}</Text>}
         {groupAdvice.length > 0 && (

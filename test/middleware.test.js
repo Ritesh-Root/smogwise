@@ -2,17 +2,19 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import express from 'express';
 import request from 'supertest';
-import { HttpError, UpstreamError } from '../src/errors.js';
+import { BudgetExceededError, HttpError, UpstreamError } from '../src/errors.js';
 import { log as writeLog, logger } from '../src/logger.js';
 import { createErrorHandler, statusFor } from '../src/middleware/errors.js';
-import { createRateLimiters } from '../src/middleware/rateLimits.js';
 
 describe('statusFor', () => {
-  it('maps our own errors, upstream failures, parser errors and bugs', () => {
+  it('maps our own errors, upstream failures, client errors from Express middleware, and bugs', () => {
     assert.equal(statusFor(new HttpError(404, 'x')), 404);
     assert.equal(statusFor(new UpstreamError('x')), 502);
-    assert.equal(statusFor(Object.assign(new Error('x'), { status: 413 })), 413);
-    assert.equal(statusFor(Object.assign(new Error('x'), { status: 418 })), 500);
+    for (const status of [400, 403, 404, 413, 415]) {
+      assert.equal(statusFor(Object.assign(new Error('x'), { status })), status);
+    }
+    assert.equal(statusFor(Object.assign(new Error('x'), { status: 503 })), 500);
+    assert.equal(statusFor(Object.assign(new Error('x'), { status: '404' })), 500);
     assert.equal(statusFor(new TypeError('bug')), 500);
   });
 });
@@ -55,25 +57,23 @@ describe('error handler', () => {
     assert.equal(response.body.error, 'Invalid input: x');
     assert.equal(logs.length, 0);
   });
-});
 
-describe('model call budget', () => {
-  it('rejects calls over the hourly limit with Retry-After, then resets after the window', async () => {
-    let time = 0;
-    const { budget } = createRateLimiters({
-      perMinute: 100,
-      modelPerMinute: 100,
-      modelCallsPerHour: 2,
-      now: () => time,
-    });
-    const app = express();
-    app.get('/', budget, (_req, res) => res.json({ ok: true }));
-    await request(app).get('/').expect(200);
-    await request(app).get('/').expect(200);
-    const blocked = await request(app).get('/').expect(503);
-    assert.equal(blocked.headers['retry-after'], '3600');
-    time = 3_600_000;
-    await request(app).get('/').expect(200);
+  it('gives a library client error its status but never its message', async () => {
+    const logs = [];
+    const error = Object.assign(new Error('unsupported charset "LATIN1"'), { status: 415 });
+    const response = await request(appThatThrows(error, logs)).get('/boom').expect(415);
+    assert.equal(response.body.error, 'Invalid request.');
+    assert.equal(logs.length, 0);
+  });
+
+  it('tells the client when to retry once an hourly budget is spent', async () => {
+    const logs = [];
+    const response = await request(appThatThrows(new BudgetExceededError(120), logs))
+      .get('/boom')
+      .expect(503);
+    assert.equal(response.headers['retry-after'], '120');
+    assert.match(response.body.error, /very busy/);
+    assert.equal(logs[0].severity, 'ERROR');
   });
 });
 

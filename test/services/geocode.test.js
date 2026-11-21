@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { HttpError, UpstreamError } from '../../src/errors.js';
+import { LIMITS } from '../../src/constants.js';
+import { BudgetExceededError, HttpError, UpstreamError } from '../../src/errors.js';
+import { createCallBudget } from '../../src/services/budget.js';
 import { createGeocoder } from '../../src/services/geocode.js';
 import { fakeFetch } from '../helpers.js';
 
-const OK = {
+const result = (address) => ({
   status: 'OK',
-  results: [{ formatted_address: 'New Delhi, Delhi, India', geometry: { location: { lat: 28.61, lng: 77.21 } } }],
-};
-const geocoder = (routes) => {
+  results: [{ formatted_address: address, geometry: { location: { lat: 28.61, lng: 77.21 } } }],
+});
+const OK = result('New Delhi, Delhi, India');
+const geocoder = (routes, options = {}) => {
   const { impl, requests } = fakeFetch(routes);
-  return { requests, geocoder: createGeocoder({ apiKey: 'secret key', fetchImpl: impl }) };
+  return { requests, geocoder: createGeocoder({ apiKey: 'secret key', fetchImpl: impl, ...options }) };
 };
 
 describe('geocoder', () => {
@@ -38,5 +41,22 @@ describe('geocoder', () => {
       UpstreamError,
     );
     await assert.rejects(geocoder([['geocode', 503, {}]]).geocoder.search('Delhi'), /503/);
+  });
+
+  it('shortens a long address to a label the plan request accepts', async () => {
+    const long = `Gate 2, ${'Very Long Industrial Estate Road, '.repeat(5)}New Delhi, Delhi 110001, India`;
+    const { geocoder: g } = geocoder([['geocode', 200, result(long)]]);
+    const { label } = await g.search('Delhi industrial estate');
+    assert.equal(label.length, LIMITS.labelMax);
+    assert.ok(label.startsWith('Gate 2, Very Long Industrial Estate Road'));
+    assert.ok(label.endsWith('…'));
+  });
+
+  it('charges each uncached lookup to its hourly budget and stops calling once it is spent', async () => {
+    const { geocoder: g, requests } = geocoder([['geocode', 200, OK]], { budget: createCallBudget({ limit: 1 }) });
+    await g.search('Delhi');
+    await g.search('delhi'); // cached: free
+    await assert.rejects(g.search('Mumbai'), BudgetExceededError);
+    assert.equal(requests.length, 1);
   });
 });

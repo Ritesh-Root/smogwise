@@ -1,24 +1,36 @@
 // @ts-check
-import { AIR_CACHE, HOUR_MS, UPSTREAM_TIMEOUT_MS, gridKey } from '../constants.js';
+import { AIR_CACHE, CALLS_PER_HOUR, HOUR_MS, MINUTE_MS, gridKey } from '../constants.js';
 import { SUPPORTED_LOCAL_INDEXES } from '../engine/impact.js';
-import { HttpError, UpstreamError } from '../errors.js';
+import { HttpError } from '../errors.js';
 import { logger } from '../logger.js';
+import { createCallBudget } from './budget.js';
 import { TtlCache } from './cache.js';
+import { createUpstreamFetch } from './upstream.js';
 
 const BASE_URL = 'https://airquality.googleapis.com/v1';
 const FORECAST_HOURS = 24;
+/**
+ * The forecast endpoint rejects a period that starts in the current hour, so the forecast starts at the
+ * next full hour that is at least this far away (a request sent seconds before the hour could arrive after it).
+ */
+const FORECAST_START_MARGIN_MS = MINUTE_MS;
+
+/** @typedef {Array<{code: string, aqi?: number, category?: string, displayName?: string}>} RawIndexes */
 
 /**
  * Prefer the local index the app can score (CPCB in India, EPA in the US) because that is the scale
  * residents know. Any other country's index has unknown bands, so Google's Universal AQI is used
- * instead; it runs 0-100 where higher is cleaner.
- * @param {Array<{code: string, aqi?: number, category?: string, displayName?: string}>} [indexes]
+ * instead; it runs 0-100 where higher is cleaner. With `code`, only that index is taken: forecast hours
+ * use the current reading's index, so the headline, the chart and the best-hour comparison share one scale.
+ * @param {RawIndexes} [indexes]
+ * @param {string} [code]
  * @returns {import('../engine/impact.js').AqiIndex | null}
  */
-function pickIndex(indexes = []) {
+function pickIndex(indexes = [], code) {
   const readings = indexes.filter((i) => i.aqi !== undefined);
-  const index =
-    readings.find((i) => SUPPORTED_LOCAL_INDEXES.includes(i.code)) ?? readings.find((i) => i.code === 'uaqi');
+  const index = code
+    ? readings.find((i) => i.code === code)
+    : (readings.find((i) => SUPPORTED_LOCAL_INDEXES.includes(i.code)) ?? readings.find((i) => i.code === 'uaqi'));
   if (!index) return null;
   return {
     code: index.code,
@@ -32,19 +44,15 @@ function pickIndex(indexes = []) {
 /**
  * Build a function that POSTs JSON to the Air Quality API with the key in a header.
  * @param {string} apiKey
- * @param {typeof fetch} fetchImpl
+ * @param {ReturnType<typeof createUpstreamFetch>} fetchJson
  */
-function createPoster(apiKey, fetchImpl) {
-  return async (/** @type {string} */ path, /** @type {object} */ body) => {
-    const response = await fetchImpl(`${BASE_URL}/${path}`, {
+function createPoster(apiKey, fetchJson) {
+  return (/** @type {string} */ path, /** @type {object} */ body) =>
+    fetchJson(`Air Quality API ${path}`, `${BASE_URL}/${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
-    if (!response.ok) throw new UpstreamError(`Air Quality API ${path} responded ${response.status}`);
-    return response.json();
-  };
 }
 
 /**
@@ -77,15 +85,16 @@ async function fetchCurrent(post, location, languageCode) {
 }
 
 /**
- * The next 24 hours. The forecast is not offered everywhere, so a failure here yields an empty list (and a warning).
+ * The next 24 hours, with each hour's indexes as the API sent them. The forecast is not offered everywhere,
+ * so a failure here yields an empty list (and a warning).
  * @param {ReturnType<typeof createPoster>} post
  * @param {{latitude: number, longitude: number}} location
  * @param {string} languageCode
  * @param {{now: () => number, warn: (message: string, fields?: Record<string, unknown>) => void}} clock
- * @returns {Promise<import('../engine/impact.js').ForecastHour[]>}
+ * @returns {Promise<Array<{time: string, indexes: RawIndexes}>>}
  */
 async function fetchForecast(post, location, languageCode, { now, warn }) {
-  const start = Math.ceil(now() / HOUR_MS) * HOUR_MS + HOUR_MS;
+  const start = Math.floor((now() + FORECAST_START_MARGIN_MS) / HOUR_MS) * HOUR_MS + HOUR_MS;
   try {
     const data = await post('forecast:lookup', {
       location,
@@ -97,9 +106,10 @@ async function fetchForecast(post, location, languageCode, { now, warn }) {
       pageSize: FORECAST_HOURS,
       extraComputations: ['LOCAL_AQI'],
     });
-    return (data.hourlyForecasts ?? [])
-      .map((/** @type {any} */ hour) => ({ time: hour.dateTime, index: pickIndex(hour.indexes) }))
-      .filter((/** @type {{index: unknown}} */ hour) => hour.index);
+    return (data.hourlyForecasts ?? []).map((/** @type {any} */ hour) => ({
+      time: hour.dateTime,
+      indexes: hour.indexes ?? [],
+    }));
   } catch (error) {
     warn('Air quality forecast unavailable', { cause: String(error) });
     return [];
@@ -111,6 +121,7 @@ async function fetchForecast(post, location, languageCode, { now, warn }) {
  * @param {{
  *   apiKey: string,
  *   fetchImpl?: typeof fetch,
+ *   budget?: import('./budget.js').CallBudget,
  *   cache?: TtlCache<Promise<import('../types.js').AirSnapshot>>,
  *   now?: () => number,
  *   warn?: (message: string, fields?: Record<string, unknown>) => void,
@@ -120,11 +131,12 @@ async function fetchForecast(post, location, languageCode, { now, warn }) {
 export function createAirQualityService({
   apiKey,
   fetchImpl = fetch,
+  budget = createCallBudget({ limit: CALLS_PER_HOUR.airQuality }),
   cache = new TtlCache(AIR_CACHE),
   now = Date.now,
   warn = logger.warn,
 }) {
-  const post = createPoster(apiKey, fetchImpl);
+  const post = createPoster(apiKey, createUpstreamFetch({ fetchImpl, budget }));
   return {
     /**
      * Current conditions plus the next 24 hours, cached per ~1 km grid cell and language.
@@ -135,10 +147,16 @@ export function createAirQualityService({
     getSnapshot(lat, lng, language = 'en') {
       return cache.getOrCompute(`${gridKey(lat, lng)}|${language}`, async () => {
         const location = { latitude: lat, longitude: lng };
-        const [current, forecast] = await Promise.all([
+        const [current, hours] = await Promise.all([
           fetchCurrent(post, location, language),
           fetchForecast(post, location, language, { now, warn }),
         ]);
+        /** @type {import('../engine/impact.js').ForecastHour[]} */
+        const forecast = [];
+        for (const hour of hours) {
+          const index = pickIndex(hour.indexes, current.index.code);
+          if (index) forecast.push({ time: hour.time, index });
+        }
         return { ...current, forecast };
       });
     },

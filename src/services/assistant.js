@@ -1,5 +1,6 @@
 // @ts-check
 import {
+  CALLS_PER_HOUR,
   CHAT_MAX_OUTPUT_TOKENS,
   MODEL_ATTEMPTS,
   MODEL_TIMEOUT_MS,
@@ -9,6 +10,7 @@ import {
 import { HttpError, UpstreamError } from '../errors.js';
 import { PLAN_PROMPT, systemInstruction } from '../prompt.js';
 import { PLAN_RESPONSE_SCHEMA, planSchema } from '../plan.js';
+import { createCallBudget } from './budget.js';
 
 const SAFETY_SETTINGS = [
   'HARM_CATEGORY_HARASSMENT',
@@ -22,14 +24,16 @@ const isTimeout = (error) => error instanceof Error && (error.name === 'AbortErr
 
 /**
  * Run a model request, trying again only when an attempt timed out: a slow call usually succeeds on a fresh
- * attempt, while any other failure (quota, bad request) would just fail again and cost more.
+ * attempt, while any other failure (quota, bad request) would just fail again and cost more. Every attempt
+ * is a paid call, so each one is charged to the budget first.
  * @template T
  * @param {() => Promise<T>} request
- * @param {number} attempts
+ * @param {{attempts: number, budget: import('./budget.js').CallBudget}} options
  * @returns {Promise<T>}
  */
-async function withRetryOnTimeout(request, attempts) {
+async function withRetryOnTimeout(request, { attempts, budget }) {
   for (let attempt = 1; ; attempt += 1) {
+    budget.spend();
     try {
       return await request();
     } catch (cause) {
@@ -40,10 +44,20 @@ async function withRetryOnTimeout(request, attempts) {
 
 /**
  * Gemini (Vertex AI) wrapper for the two things the app asks the model to do.
- * @param {{ai: import('../types.js').GenerativeClient, model: string, now?: () => Date}} options
+ * @param {{
+ *   ai: import('../types.js').GenerativeClient,
+ *   model: string,
+ *   budget?: import('./budget.js').CallBudget,
+ *   now?: () => Date,
+ * }} options
  * @returns {import('../types.js').Assistant}
  */
-export function createAssistant({ ai, model, now = () => new Date() }) {
+export function createAssistant({
+  ai,
+  model,
+  budget = createCallBudget({ limit: CALLS_PER_HOUR.model }),
+  now = () => new Date(),
+}) {
   /**
    * @param {import('../types.js').PlanContext} context
    * @param {Array<{role: string, parts: Array<{text: string}>}>} contents
@@ -63,7 +77,7 @@ export function createAssistant({ ai, model, now = () => new Date() }) {
           ...extraConfig,
         },
       });
-    const response = await withRetryOnTimeout(request, MODEL_ATTEMPTS);
+    const response = await withRetryOnTimeout(request, { attempts: MODEL_ATTEMPTS, budget });
     if (!response.text) throw new HttpError(502, 'The assistant could not answer that. Please rephrase and try again.');
     return response.text;
   }

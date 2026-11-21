@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { badness, planToText, severityClass, summariseForecast } from '../format.js';
+import { badness, formatHour, planToText, severityClass, summariseForecast } from '../format.js';
 import { STRINGS, stringsFor } from '../strings.js';
 import { PLAN_RESPONSE } from './fixtures.js';
+
+describe('formatHour', () => {
+  it("shows the time at the plan's place, whatever the browser's time zone", () => {
+    expect(formatHour('2026-11-18T10:00:00Z', 'Asia/Kolkata')).toMatch(/^3:30\sPM$/);
+    expect(formatHour('2026-11-18T10:00:00Z', 'America/New_York')).toMatch(/^5:00\sAM$/);
+  });
+});
 
 describe('badness', () => {
   it('uses the index directly when higher is worse', () => {
@@ -26,20 +33,45 @@ describe('summariseForecast', () => {
   it('describes the cleanest and most polluted hours', () => {
     expect(summary.summary).toMatch(/next 3 hours.*Cleanest at .*\(AQI 120\).*most polluted at .*\(AQI 250\)/);
   });
-  it('builds one table row per hour', () => {
+  it('builds one table row per hour, keyed by the full timestamp', () => {
     expect(summary.rows).toHaveLength(3);
-    expect(summary.rows[1]).toMatchObject({ aqi: 120, category: 'Moderate air quality' });
+    expect(summary.rows[1]).toMatchObject({ id: '2026-11-18T10:00:00Z', aqi: 120, category: 'Moderate air quality' });
+  });
+
+  it('keeps rows apart when two hours share a clock label, as on the day daylight saving ends', () => {
+    const hour = (time) => ({ time, index: { aqi: 50, category: 'Good', higherIsWorse: true }, severity: 0 });
+    const { rows } = summariseForecast(
+      [hour('2026-11-01T05:30:00Z'), hour('2026-11-01T06:30:00Z')], // 1:30 am EDT, then 1:30 am EST
+      'America/New_York',
+    );
+    expect(rows[0].time).toBe(rows[1].time);
+    expect(rows[0].id).not.toBe(rows[1].id);
   });
 });
 
 describe('planToText', () => {
   const text = planToText(PLAN_RESPONSE);
 
-  it('leads with the place and the air quality', () => {
+  it("leads with the place and the index's own category", () => {
     expect(text.split('\n').slice(0, 2)).toEqual([
       'SmogWise plan for Anand Vihar, Delhi, India',
-      'Air now: Poor (NAQI (IN) 211)',
+      'Air now: Poor air quality (NAQI (IN) 211)',
     ]);
+  });
+
+  it('gives just the reading when the API sent no category', () => {
+    const noCategory = {
+      ...PLAN_RESPONSE,
+      air: { ...PLAN_RESPONSE.air, index: { ...PLAN_RESPONSE.air.index, category: '' } },
+    };
+    expect(planToText(noCategory).split('\n')[1]).toBe('Air now: NAQI (IN) 211');
+  });
+
+  it("uses the Air Quality API's Hindi category in a Hindi plan, not an English label", () => {
+    const hindiAir = { ...PLAN_RESPONSE.air, index: { ...PLAN_RESPONSE.air.index, category: 'ख़राब वायु गुणवत्ता' } };
+    expect(planToText({ ...PLAN_RESPONSE, air: hindiAir }, 'hi').split('\n')[1]).toBe(
+      `${STRINGS.hi.airNow}: ख़राब वायु गुणवत्ता (NAQI (IN) 211)`,
+    );
   });
 
   it('includes alerts, routine, indoor tips and swaps with their impact', () => {

@@ -32,6 +32,17 @@ describe('modelFacts', () => {
   it('copes with no waking-hour reading', () => {
     assert.equal(modelFacts({ ...CONTEXT, impact: { ...CONTEXT.impact, outdoor: null } }, NOW).impact.outdoor, null);
   });
+
+  it("gives the index's own category and a severity on one shared scale", () => {
+    assert.equal(facts.air.category, 'Very poor');
+    assert.equal(facts.air.severity, '4 on a scale from 0 (clean) to 5 (severe)');
+  });
+
+  it('leaves out pollutants the API reported without a concentration, as the page does', () => {
+    const pollutants = [...CONTEXT.air.pollutants, { code: 'pm10', name: 'PM10', value: null, units: 'µg/m³' }];
+    const withGap = { ...CONTEXT, air: { ...CONTEXT.air, pollutants } };
+    assert.deepEqual(modelFacts(withGap, NOW).air.pollutants, ['PM2.5 180.5 µg/m³']);
+  });
 });
 
 describe('systemInstruction', () => {

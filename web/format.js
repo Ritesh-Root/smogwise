@@ -1,29 +1,38 @@
+import { badness } from '../src/engine/impact.js';
 import { stringsFor } from './strings.js';
 
-/** "3:30 pm" style time. Forecast hours are shown in the browser's time zone. */
-export const formatHour = (/** @type {string} */ iso) =>
-  new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+// The server's engine ranks hours the same way, so the chart and the plan can never disagree.
+export { badness };
 
-/** How bad an index value is, on one scale for both the local (higher is worse) and universal indexes. */
-export const badness = (/** @type {{aqi: number, higherIsWorse: boolean}} */ index) =>
-  index.higherIsWorse ? index.aqi : 100 - index.aqi;
+/**
+ * "3:30 pm" style time at the place the plan is for, or in the browser's time zone when the server
+ * could not look the place's zone up.
+ * @param {string} iso
+ * @param {string | null} [timeZone] IANA name, e.g. "Asia/Kolkata"
+ */
+export const formatHour = (iso, timeZone) =>
+  new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: timeZone ?? undefined });
 
 /** CSS class that sets the severity colour custom properties. */
 export const severityClass = (/** @type {number} */ level) => `sev-${level}`;
 
 /**
- * Everything the forecast chart and its table need, worked out once.
+ * Everything the forecast chart and its table need, worked out once. Rows are keyed by the full
+ * timestamp, because two hours can share a clock label on the day daylight saving ends.
  * @param {import('./types.js').ForecastHour[]} forecast must not be empty
+ * @param {string | null} [timeZone]
  */
-export function summariseForecast(forecast) {
+export function summariseForecast(forecast, timeZone) {
   const worstBadness = Math.max(...forecast.map((hour) => badness(hour.index)), 1);
   const best = forecast.reduce((a, b) => (badness(b.index) < badness(a.index) ? b : a));
   const peak = forecast.reduce((a, b) => (badness(b.index) > badness(a.index) ? b : a));
   const summary =
     `Forecast air quality for the next ${forecast.length} hours. ` +
-    `Cleanest at ${formatHour(best.time)} (AQI ${best.index.aqi}), most polluted at ${formatHour(peak.time)} (AQI ${peak.index.aqi}).`;
+    `Cleanest at ${formatHour(best.time, timeZone)} (AQI ${best.index.aqi}), ` +
+    `most polluted at ${formatHour(peak.time, timeZone)} (AQI ${peak.index.aqi}).`;
   const rows = forecast.map((hour) => ({
-    time: formatHour(hour.time),
+    id: hour.time,
+    time: formatHour(hour.time, timeZone),
     aqi: hour.index.aqi,
     category: hour.index.category,
   }));
@@ -32,14 +41,16 @@ export function summariseForecast(forecast) {
 
 /**
  * Plain-text version of a plan, in the plan's language, for pasting into a family or community group chat.
+ * The air quality category comes from the Air Quality API in the plan's language too.
  * @param {import('./types.js').PlanResult} result
  * @param {string} [language]
  */
 export function planToText({ location, air, plan }, language = 'en') {
   const t = stringsFor(language);
+  const reading = `${air.index.name} ${air.index.aqi}`;
   const lines = [
     `${t.sharePlanFor} ${location.label}`,
-    `${t.airNow}: ${air.severityLabel} (${air.index.name} ${air.index.aqi})`,
+    `${t.airNow}: ${air.index.category ? `${air.index.category} (${reading})` : reading}`,
     '',
     plan.summary,
   ];

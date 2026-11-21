@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { HttpError, UpstreamError } from '../../src/errors.js';
+import { BudgetExceededError, HttpError, UpstreamError } from '../../src/errors.js';
 import { createAirQualityService } from '../../src/services/airQuality.js';
+import { createCallBudget } from '../../src/services/budget.js';
 import { fakeFetch } from '../helpers.js';
 
 const CURRENT = {
@@ -61,12 +62,44 @@ describe('air quality service', () => {
     assert.equal(forecast[0].index.aqi, 250);
   });
 
+  it("puts every forecast hour on the current reading's index, so hours are never compared across scales", async () => {
+    const mixed = {
+      hourlyForecasts: [
+        {
+          dateTime: '2026-11-18T09:00:00Z',
+          indexes: [
+            { code: 'uaqi', aqi: 30 },
+            { code: 'ind_cpcb', aqi: 180 },
+          ],
+        },
+        { dateTime: '2026-11-18T10:00:00Z', indexes: [{ code: 'uaqi', aqi: 10 }] },
+      ],
+    };
+    const { air } = service([
+      ['currentConditions', 200, CURRENT],
+      ['forecast', 200, mixed],
+    ]);
+    const { index, forecast } = await air.getSnapshot(28.6, 77.2);
+    assert.equal(index.code, 'ind_cpcb');
+    assert.deepEqual(
+      forecast.map((hour) => [hour.time, hour.index.code, hour.index.aqi]),
+      [['2026-11-18T09:00:00Z', 'ind_cpcb', 180]],
+    );
+  });
+
   it('asks for the next 24 hours starting at the next full hour', async () => {
     const { air, requests } = service(ROUTES, { now: () => Date.parse('2026-11-18T07:20:00Z') });
     await air.getSnapshot(28.6, 77.2);
     const { period } = requests.find((r) => r.url.includes('forecast')).body;
+    assert.equal(period.startTime, '2026-11-18T08:00:00.000Z');
+    assert.equal(period.endTime, '2026-11-19T08:00:00.000Z');
+  });
+
+  it('skips an hour that starts less than a minute from now, which the API would reject as current', async () => {
+    const { air, requests } = service(ROUTES, { now: () => Date.parse('2026-11-18T07:59:30Z') });
+    await air.getSnapshot(28.6, 77.2);
+    const { period } = requests.find((r) => r.url.includes('forecast')).body;
     assert.equal(period.startTime, '2026-11-18T09:00:00.000Z');
-    assert.equal(period.endTime, '2026-11-19T09:00:00.000Z');
   });
 
   it('sends the key in a header, never in the URL, and requests the chosen language', async () => {
@@ -135,5 +168,25 @@ describe('air quality service', () => {
       ['forecast', 200, {}],
     ]);
     await assert.rejects(air.getSnapshot(1, 1), (error) => error instanceof UpstreamError && /500/.test(error.message));
+  });
+
+  it('reports an unreachable or slow API as an UpstreamError too', async () => {
+    const fetchImpl = async () => {
+      throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+    };
+    const air = createAirQualityService({ apiKey: 'k', fetchImpl, warn: () => {} });
+    await assert.rejects(air.getSnapshot(1, 1), (error) => {
+      assert.ok(error instanceof UpstreamError);
+      assert.match(String(error.cause), /timeout/);
+      return true;
+    });
+  });
+
+  it('charges two calls per uncached lookup to its hourly budget and stops calling once it is spent', async () => {
+    const { air, requests } = service(ROUTES, { budget: createCallBudget({ limit: 2 }) });
+    await air.getSnapshot(28.6, 77.2);
+    await air.getSnapshot(28.6, 77.2); // cached: free
+    await assert.rejects(air.getSnapshot(12.97, 77.59), BudgetExceededError);
+    assert.equal(requests.length, 2);
   });
 });

@@ -7,17 +7,18 @@
 /**
  * Per-passenger planning figures for Indian city traffic, rounded from fleet-average ranges
  * (CO2 in g/km, tailpipe PM2.5 in mg/km). They are estimates for comparing options, not measurements.
+ * `trip` finishes the sentence "over 100 km ...".
  */
 export const COMMUTE_MODES = Object.freeze({
-  walk_cycle: { label: 'Walking or cycling', co2: 0, pm25: 0 },
-  metro: { label: 'Metro or train', co2: 30, pm25: 0 },
-  bus: { label: 'Bus', co2: 50, pm25: 8 },
-  carpool: { label: 'Carpool (3 people)', co2: 57, pm25: 3 },
-  ev: { label: 'Electric vehicle', co2: 80, pm25: 0 },
-  two_wheeler: { label: 'Petrol two-wheeler', co2: 45, pm25: 15 },
-  auto_rickshaw: { label: 'Auto-rickshaw (CNG)', co2: 60, pm25: 5 },
-  car_petrol: { label: 'Petrol car (alone)', co2: 170, pm25: 10 },
-  car_diesel: { label: 'Diesel car (alone)', co2: 160, pm25: 30 },
+  walk_cycle: { label: 'Walking or cycling', trip: 'on foot or by bike', co2: 0, pm25: 0 },
+  metro: { label: 'Metro or train', trip: 'by metro or train', co2: 30, pm25: 0 },
+  bus: { label: 'Bus', trip: 'by bus', co2: 50, pm25: 8 },
+  carpool: { label: 'Carpool (3 people)', trip: 'in a shared car (3 people)', co2: 57, pm25: 3 },
+  ev: { label: 'Electric vehicle', trip: 'in an electric vehicle', co2: 80, pm25: 0 },
+  two_wheeler: { label: 'Petrol two-wheeler', trip: 'on a petrol two-wheeler', co2: 45, pm25: 15 },
+  auto_rickshaw: { label: 'Auto-rickshaw (CNG)', trip: 'by CNG auto-rickshaw', co2: 60, pm25: 5 },
+  car_petrol: { label: 'Petrol car (alone)', trip: 'alone in a petrol car', co2: 170, pm25: 10 },
+  car_diesel: { label: 'Diesel car (alone)', trip: 'alone in a diesel car', co2: 160, pm25: 30 },
 });
 
 /** @typedef {{value: string, label: string}} Option */

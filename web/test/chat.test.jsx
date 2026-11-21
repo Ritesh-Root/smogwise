@@ -58,6 +58,16 @@ describe('follow-up chat', () => {
     expect(screen.getByRole('textbox')).toHaveTextContent(SUGGESTION);
   });
 
+  it('keeps a half-typed question when a suggestion is asked, even if that suggestion fails', async () => {
+    const { user, calls } = setup([['api/chat', 502, { error: 'The assistant could not answer that.' }]]);
+    await user.type(screen.getByRole('textbox'), 'Is the park safe');
+    await user.click(screen.getByRole('button', { name: SUGGESTION }));
+    await waitFor(() => expect(chatCalls(calls)).toHaveLength(1));
+    expect(chatCalls(calls)[0].body.question).toBe(SUGGESTION);
+    await screen.findAllByRole('alert');
+    expect(screen.getByRole('textbox')).toHaveTextContent('Is the park safe');
+  });
+
   it('marks Hindi answers with their language', async () => {
     const { user } = setup([['api/chat', 200, { answer: 'दोपहर में टहलें।' }]], HINDI_REQUEST);
     await user.click(screen.getByRole('button', { name: SUGGESTION }));

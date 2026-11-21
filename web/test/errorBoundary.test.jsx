@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
 import { renderWithTheme } from './render.jsx';
@@ -37,8 +37,9 @@ describe('ErrorBoundary', () => {
     );
     const { rerender } = renderWithTheme(tree(1, true));
     expect(screen.getByRole('alert')).toBeInTheDocument();
+    rerender(tree(1, false));
+    expect(screen.getByRole('alert')).toBeInTheDocument(); // same key: the same boundary stays failed
     rerender(tree(2, false));
     expect(screen.getByText('all good')).toBeInTheDocument();
-    expect(render).toBeDefined();
   });
 });

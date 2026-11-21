@@ -24,8 +24,9 @@
  * @typedef {{member: string, advice: string}} GroupAdvice
  *
  * @typedef {object} PlanContext Everything the assistant and the UI need to know about one household.
- * @property {{label: string, lat: number, lng: number, utcOffsetMinutes: number}} location
- * @property {Omit<AirSnapshot, 'healthByGroup'> & {severity: number, severityLabel: string}} air
+ * @property {{label: string, lat: number, lng: number, timeZone: string | null, utcOffsetMinutes: number}} location
+ *   the place's IANA time zone (null if it could not be looked up) and its current offset from UTC
+ * @property {Omit<AirSnapshot, 'healthByGroup'> & {severity: number}} air severity runs from 0 (clean) to 5 (severe)
  * @property {{commute: ReturnType<typeof import('./engine/impact.js').commuteImpact>, outdoor: ReturnType<typeof import('./engine/impact.js').outdoorWindows>}} impact
  * @property {Profile} profile
  * @property {GroupAdvice[]} [groupAdvice]
@@ -36,6 +37,9 @@
  * @typedef {object} Geocoder
  * @property {(query: string) => Promise<Place>} search
  * @property {(lat: number, lng: number) => Promise<Place>} reverse
+ *
+ * @typedef {object} TimeZoneService
+ * @property {(lat: number, lng: number) => Promise<string | null>} zoneAt IANA time zone, or null if unavailable
  *
  * @typedef {object} Assistant
  * @property {(context: PlanContext) => Promise<Plan>} generatePlan

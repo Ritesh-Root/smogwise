@@ -52,6 +52,34 @@ describe('impact engine', () => {
     assert.equal(severity({ code: 'uaqi', aqi: 0, higherIsWorse: false }), 5);
   });
 
+  it('severity puts every band edge where Google puts it', () => {
+    // Google's tables: CPCB 0-50, 51-100, 101-200, 201-300, 301-400, 401-500;
+    // EPA 0-50, 51-100, 101-150, 151-200, 201-300, 301-500; universal 80-100, 60-79, 40-59, 20-39, 1-19, 0.
+    const edges = {
+      ind_cpcb: [50, 51, 100, 101, 200, 201, 300, 301, 400, 401],
+      usa_epa: [50, 51, 100, 101, 150, 151, 200, 201, 300, 301],
+      uaqi: [100, 80, 79, 60, 59, 40, 39, 20, 19, 1, 0],
+    };
+    const levels = Object.fromEntries(
+      Object.entries(edges).map(([code, values]) => [
+        code,
+        values.map((aqi) => severity({ code, aqi, higherIsWorse: code !== 'uaqi' })),
+      ]),
+    );
+    assert.deepEqual(levels, {
+      ind_cpcb: [0, 1, 1, 2, 2, 3, 3, 4, 4, 5],
+      usa_epa: [0, 1, 1, 2, 2, 3, 3, 4, 4, 5],
+      uaqi: [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5],
+    });
+  });
+
+  it('commuteImpact describes the trip in words for the impact card', () => {
+    assert.equal(
+      commuteImpact({ commuteMode: 'auto_rickshaw', commuteKm: 10, commuteDays: 5 }).trip,
+      'by CNG auto-rickshaw',
+    );
+  });
+
   it('outdoorWindows picks best and worst waking hours in local time', () => {
     const windows = outdoorWindows(SNAPSHOT.forecast, 330);
     assert.equal(windows.best.aqi, 200); // the 02:00 reading is cleaner but everyone is asleep

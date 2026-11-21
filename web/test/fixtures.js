@@ -1,7 +1,13 @@
 export const PLACE = { lat: 28.65, lng: 77.31, label: 'Anand Vihar, Delhi, India' };
 
 export const PLAN_RESPONSE = {
-  location: { label: 'Anand Vihar, Delhi, India', lat: 28.65, lng: 77.31, utcOffsetMinutes: 330 },
+  location: {
+    label: 'Anand Vihar, Delhi, India',
+    lat: 28.65,
+    lng: 77.31,
+    timeZone: 'Asia/Kolkata',
+    utcOffsetMinutes: 330,
+  },
   air: {
     index: { code: 'ind_cpcb', name: 'NAQI (IN)', aqi: 211, category: 'Poor air quality', higherIsWorse: true },
     dominantPollutant: 'pm25',
@@ -11,7 +17,6 @@ export const PLAN_RESPONSE = {
     ],
     healthAdvice: 'Avoid intense activities outdoors.',
     severity: 3,
-    severityLabel: 'Poor',
     forecast: [
       {
         time: '2026-11-18T02:30:00Z',
@@ -35,6 +40,7 @@ export const PLAN_RESPONSE = {
     commute: {
       mode: 'car_petrol',
       label: 'Petrol car (alone)',
+      trip: 'alone in a petrol car',
       weeklyKm: 120,
       co2KgWeek: 20.4,
       pm25GWeek: 1.2,

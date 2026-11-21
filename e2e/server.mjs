@@ -48,13 +48,13 @@ const app = createApp({
     search: async (q) => ({ lat: 28.65, lng: 77.31, label: `${q}, India` }),
     reverse: async (lat, lng) => ({ lat, lng, label: 'New Delhi, India' }),
   },
+  timeZones: { zoneAt: async () => 'Asia/Kolkata' },
   assistant: {
     generatePlan: async (context) => plans[context.profile.language],
     answer: async () => 'Wait until the **afternoon**: the air is cleanest around 15:00.',
   },
   rateLimitPerMinute: 10_000,
   modelRateLimitPerMinute: 10_000,
-  modelCallsPerHour: 10_000,
 });
 
 app.listen(Number(process.env.E2E_PORT) || 4173);

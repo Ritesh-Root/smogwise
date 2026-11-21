@@ -13,6 +13,16 @@ export class HttpError extends Error {
   }
 }
 
+/** An hourly budget for a paid Google API is used up on this instance. The client is told when to retry. */
+export class BudgetExceededError extends HttpError {
+  /** @param {number} retryAfterSeconds */
+  constructor(retryAfterSeconds) {
+    super(503, 'SmogWise is very busy right now. Please try again in a few minutes.');
+    this.name = 'BudgetExceededError';
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
 /** A failure talking to Google (Maps APIs or Gemini). Its message is for logs, never for clients. */
 export class UpstreamError extends Error {
   /**

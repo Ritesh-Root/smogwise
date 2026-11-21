@@ -1,4 +1,5 @@
 // @ts-check
+import { MINUTE_MS } from '../constants.js';
 import { COMMUTE_MODES } from '../shared/options.js';
 
 /**
@@ -9,16 +10,18 @@ import { COMMUTE_MODES } from '../shared/options.js';
 const WEEKS_PER_YEAR = 52;
 const GRAMS_PER_KG = 1000;
 const MG_PER_G = 1000;
-const MINUTE_MS = 60_000;
 
 /** Hours (local time) between which outdoor activity is considered: people are asleep outside this window. */
 const WAKING_START_HOUR = 6;
 const WAKING_END_HOUR = 22;
 
-export const SEVERITY_LABELS = Object.freeze(['Good', 'Satisfactory', 'Moderate', 'Poor', 'Very poor', 'Severe']);
-const MAX_SEVERITY = SEVERITY_LABELS.length - 1;
+/** Severity runs from 0 (clean) to 5 (severe): the six bands each supported index has. */
+const MAX_SEVERITY = 5;
 
-/** Upper bound of each severity band, for the local indexes the app understands. */
+/**
+ * Upper bound of each severity band below the worst, for the local indexes the app understands
+ * (Google's index table: CPCB 0-50 Good ... 401-500 Severe; EPA 0-50 Good ... 301-500 Hazardous).
+ */
 const AQI_BREAKPOINTS = Object.freeze({
   ind_cpcb: [50, 100, 200, 300, 400],
   usa_epa: [50, 100, 150, 200, 300],
@@ -26,9 +29,10 @@ const AQI_BREAKPOINTS = Object.freeze({
 /** Local index codes with known breakpoints; any other index is replaced by the universal one. */
 export const SUPPORTED_LOCAL_INDEXES = Object.keys(AQI_BREAKPOINTS);
 
-/** The universal index runs 0-100 where higher is cleaner, so each severity band is 20 points wide. */
+/** The universal index runs 0-100 where higher is cleaner. */
 const UAQI_MAX = 100;
-const UAQI_BAND_WIDTH = 20;
+/** Lowest value of each universal band, cleanest first (80-100 Excellent, 60-79 Good ... 1-19 Poor; 0 is worst). */
+const UAQI_BAND_FLOORS = Object.freeze([80, 60, 40, 20, 1]);
 
 /**
  * @typedef {{code: string, name: string, aqi: number, category: string, higherIsWorse: boolean}} AqiIndex
@@ -75,8 +79,12 @@ export function commuteImpact({ commuteMode, commuteKm, commuteDays }) {
     })
     .filter((alternative) => alternative.co2SavedKgWeek > 0)
     .sort((a, b) => b.co2SavedKgWeek - a.co2SavedKgWeek);
-  return { mode: commuteMode, label: current.label, weeklyKm, ...currentWeekly, alternatives };
+  return { mode: commuteMode, label: current.label, trip: current.trip, weeklyKm, ...currentWeekly, alternatives };
 }
+
+/** Breakpoints for a local index; one without its own table is read on the US EPA scale. */
+const localBreakpoints = (/** @type {string} */ code) =>
+  AQI_BREAKPOINTS[/** @type {keyof typeof AQI_BREAKPOINTS} */ (code)] ?? AQI_BREAKPOINTS.usa_epa;
 
 /**
  * Map an index to 0 (clean) to 5 (severe) so the UI and the assistant can reason about severity
@@ -85,11 +93,9 @@ export function commuteImpact({ commuteMode, commuteKm, commuteDays }) {
  * @returns {number}
  */
 export function severity(index) {
-  if (!index.higherIsWorse) {
-    return Math.min(MAX_SEVERITY, Math.max(0, Math.floor((UAQI_MAX - index.aqi) / UAQI_BAND_WIDTH)));
-  }
-  const bands = AQI_BREAKPOINTS[/** @type {keyof typeof AQI_BREAKPOINTS} */ (index.code)] ?? AQI_BREAKPOINTS.usa_epa;
-  const level = bands.findIndex((limit) => index.aqi <= limit);
+  const level = index.higherIsWorse
+    ? localBreakpoints(index.code).findIndex((limit) => index.aqi <= limit)
+    : UAQI_BAND_FLOORS.findIndex((floor) => index.aqi >= floor);
   return level === -1 ? MAX_SEVERITY : level;
 }
 

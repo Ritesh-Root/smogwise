@@ -22,8 +22,14 @@ export function App() {
   const place = usePlace(setStatus);
   const plan = usePlan({ resolvePlace: place.resolve, profile, announce: setStatus });
 
-  function handleSubmit() {
-    if (place.validate()) {
+  /**
+   * Build the plan only when every field is valid: the place, and both number fields, which keep text
+   * they reject (such as 1.5 days) on screen while still holding their last valid number.
+   * @param {{hasEntryErrors: boolean}} form
+   */
+  function handleSubmit({ hasEntryErrors }) {
+    const placeError = place.validate();
+    if (placeError || hasEntryErrors) {
       setFailedSubmits((count) => count + 1);
       return;
     }
@@ -78,7 +84,7 @@ export function App() {
                   </VStack>
                 }
               >
-                <Results result={plan.result} planRequest={plan.planRequest} announce={setStatus} />
+                <Results key={plan.id} result={plan.result} planRequest={plan.planRequest} announce={setStatus} />
               </Suspense>
             </ErrorBoundary>
           )}

@@ -6,6 +6,7 @@ import { logger } from './src/logger.js';
 import { createAirQualityService } from './src/services/airQuality.js';
 import { createAssistant } from './src/services/assistant.js';
 import { createGeocoder } from './src/services/geocode.js';
+import { createTimeZoneService } from './src/services/timeZone.js';
 
 const SHUTDOWN_GRACE_MS = 10_000;
 
@@ -15,6 +16,7 @@ function main() {
   const app = createApp({
     airQuality: createAirQualityService({ apiKey: config.mapsApiKey }),
     geocoder: createGeocoder({ apiKey: config.mapsApiKey }),
+    timeZones: createTimeZoneService({ apiKey: config.mapsApiKey }),
     assistant: createAssistant({ ai, model: config.model }),
   });
 

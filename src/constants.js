@@ -37,11 +37,18 @@ export const HOUR_MS = 3_600_000;
 
 export const AIR_CACHE = Object.freeze({ ttlMs: 10 * MINUTE_MS, max: 500 });
 export const GEOCODE_CACHE = Object.freeze({ ttlMs: 24 * HOUR_MS, max: 1000 });
+/** A place's time zone does not change, so it is kept for a week. */
+export const TIME_ZONE_CACHE = Object.freeze({ ttlMs: 7 * 24 * HOUR_MS, max: 1000 });
 
 /** Requests per client per minute: any API route, and the two routes that call the paid model. */
 export const RATE_LIMITS = Object.freeze({ perMinute: 30, modelPerMinute: 10 });
-/** Model calls allowed per hour on one server instance, a ceiling on spend if limits are bypassed. */
-export const MODEL_CALLS_PER_HOUR = 600;
+/**
+ * Paid Google calls allowed per hour on one server instance, a ceiling on spend that holds even when
+ * many clients each stay within their own limits. A plan needs one or two model calls (a timed-out
+ * attempt is retried), two Air Quality calls (current conditions and forecast), one place lookup and
+ * one time zone lookup; all but the model calls are cached.
+ */
+export const CALLS_PER_HOUR = Object.freeze({ model: 600, airQuality: 1200, geocoding: 600, timeZone: 600 });
 
 /** Coordinates are rounded to this many decimals (about 1 km) for cache keys and lookups. */
 export const GRID_DECIMALS = 2;

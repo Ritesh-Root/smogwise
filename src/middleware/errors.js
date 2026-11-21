@@ -1,8 +1,5 @@
 // @ts-check
-import { HttpError, UpstreamError } from '../errors.js';
-
-/** Statuses the body parser and static file handler raise that are safe to pass on. */
-const PASS_THROUGH_STATUSES = new Set([400, 404, 413]);
+import { BudgetExceededError, HttpError, UpstreamError } from '../errors.js';
 
 const GENERIC_MESSAGES = /** @type {Record<number, string>} */ ({
   404: 'Not found',
@@ -11,14 +8,17 @@ const GENERIC_MESSAGES = /** @type {Record<number, string>} */ ({
 });
 
 /**
- * HTTP status for an error: our own errors keep theirs, upstream failures are 502, parser errors
- * pass through, and anything else is a bug on our side (500).
+ * HTTP status for an error: our own errors keep theirs and upstream failures are 502. Express's body parser
+ * and static file handler raise errors with a 4xx `status` for client mistakes (bad JSON, too large, an
+ * unsupported charset, a missing file, a path outside the assets folder); those keep their status but get
+ * a generic message. Anything else is a bug on our side (500). Google clients wrap their own failures as
+ * UpstreamError, so an upstream 4xx never reaches the client as if the client had made the mistake.
  * @param {any} error
  */
 export function statusFor(error) {
   if (error instanceof HttpError) return error.status;
   if (error instanceof UpstreamError) return 502;
-  if (PASS_THROUGH_STATUSES.has(error.status)) return error.status;
+  if (Number.isInteger(error?.status) && error.status >= 400 && error.status < 500) return error.status;
   return 500;
 }
 
@@ -47,6 +47,7 @@ export function createErrorHandler(log) {
         path: req.path,
       });
     }
+    if (error instanceof BudgetExceededError) res.set('Retry-After', String(error.retryAfterSeconds));
     const message = error instanceof HttpError ? error.message : (GENERIC_MESSAGES[status] ?? 'Invalid request.');
     res.status(status).json({ error: message });
   };

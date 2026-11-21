@@ -60,7 +60,7 @@ export const PLAN_REQUEST_BODY = {
 
 /** The prompt context a request turns into, for tests that call the assistant or prompt directly. */
 export const CONTEXT = {
-  location: { label: 'New Delhi', lat: 28.61, lng: 77.21, utcOffsetMinutes: 330 },
+  location: { label: 'New Delhi', lat: 28.61, lng: 77.21, timeZone: 'Asia/Kolkata', utcOffsetMinutes: 330 },
   air: {
     index: SNAPSHOT.index,
     dominantPollutant: 'pm25',
@@ -68,7 +68,6 @@ export const CONTEXT = {
     healthAdvice: SNAPSHOT.healthAdvice,
     forecast: SNAPSHOT.forecast,
     severity: 4,
-    severityLabel: 'Very poor',
   },
   impact: {
     commute: { co2KgWeek: 17, alternatives: [] },
@@ -111,6 +110,7 @@ export function testApp(overrides = {}) {
       search: async (q) => ({ lat: 28.61, lng: 77.21, label: `${q}, India` }),
       reverse: async (lat, lng) => ({ lat, lng, label: 'New Delhi, India' }),
     },
+    timeZones: { zoneAt: async () => 'Asia/Kolkata' },
     assistant: {
       generatePlan: async (context) => {
         calls.plan.push(context);

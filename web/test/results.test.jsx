@@ -64,17 +64,82 @@ describe('Results', () => {
     expect(await accessibilityViolations(container)).toEqual([]);
   });
 
-  it('says so when the commute is already low emission', () => {
-    const clean = {
+  describe('when there is no cleaner way to travel to suggest', () => {
+    const withCommute = (commute) => ({
       ...PLAN_RESPONSE,
-      impact: {
-        ...PLAN_RESPONSE.impact,
-        commute: { ...PLAN_RESPONSE.impact.commute, alternatives: [] },
-        outdoor: null,
+      impact: { commute: { ...PLAN_RESPONSE.impact.commute, alternatives: [], ...commute }, outdoor: null },
+    });
+
+    it('says walking and cycling are already the cleanest', () => {
+      renderResults(withCommute({ mode: 'walk_cycle', trip: 'on foot or by bike', co2KgWeek: 0, pm25GWeek: 0 }));
+      expect(screen.getByText('Walking and cycling are already the cleanest ways to travel.')).toBeInTheDocument();
+    });
+
+    it('never calls a car clean when there is simply no commute this week', () => {
+      renderResults(withCommute({ mode: 'car_diesel', weeklyKm: 0, co2KgWeek: 0, pm25GWeek: 0 }));
+      expect(screen.getByText('No commute this week, so there are no travel emissions to cut.')).toBeInTheDocument();
+      expect(screen.queryByText(/cleanest ways to travel/)).toBeNull();
+    });
+
+    it('explains that very short trips leave nothing measurable to save', () => {
+      renderResults(withCommute({ mode: 'car_petrol', weeklyKm: 0.2, co2KgWeek: 0, pm25GWeek: 0 }));
+      expect(screen.getByText(/Your trips are short/)).toBeInTheDocument();
+    });
+  });
+
+  it('describes the commute in plain words, keeping abbreviations intact', () => {
+    renderResults();
+    expect(screen.getByText('each week, over 120 km alone in a petrol car')).toBeInTheDocument();
+    const rickshaw = { ...PLAN_RESPONSE.impact.commute, trip: 'by CNG auto-rickshaw' };
+    renderResults({ ...PLAN_RESPONSE, impact: { ...PLAN_RESPONSE.impact, commute: rickshaw } });
+    expect(screen.getByText('each week, over 120 km by CNG auto-rickshaw')).toBeInTheDocument();
+  });
+
+  it("gives the best and worst hours in the place's own time", () => {
+    renderResults();
+    // 10:00 and 14:00 UTC are 3:30 pm and 7:30 pm in Delhi.
+    expect(screen.getByText(/^at 3:30\sPM \(AQI 120\) than at 7:30\sPM \(AQI 250\)$/)).toBeInTheDocument();
+  });
+
+  it('says the air stays the same instead of comparing an hour with itself', () => {
+    const reading = { time: '2026-11-18T10:00:00Z', aqi: 150, category: 'Moderate air quality' };
+    const flat = {
+      ...PLAN_RESPONSE,
+      impact: { ...PLAN_RESPONSE.impact, outdoor: { best: reading, worst: reading, reductionPercent: 0 } },
+    };
+    renderResults(flat);
+    expect(screen.getByText('About the same all day')).toBeInTheDocument();
+    expect(screen.queryByText(/0% cleaner/)).toBeNull();
+  });
+
+  it("heads the card with the index's own category and names the index in the badge", () => {
+    const usa = {
+      ...PLAN_RESPONSE,
+      air: {
+        ...PLAN_RESPONSE.air,
+        index: {
+          code: 'usa_epa',
+          name: 'AQI (US)',
+          aqi: 120,
+          category: 'Unhealthy air quality for sensitive groups',
+          higherIsWorse: true,
+        },
+        severity: 2,
       },
     };
-    renderResults(clean);
-    expect(screen.getByText('You already use one of the lowest-emission ways to travel.')).toBeInTheDocument();
+    renderResults(usa);
+    expect(screen.getByRole('heading', { name: 'Unhealthy air quality for sensitive groups' })).toBeInTheDocument();
+    expect(screen.getByText('AQI (US)')).toBeInTheDocument();
+  });
+
+  it("marks a Hindi category heading with the plan's language", () => {
+    const hindi = {
+      ...PLAN_RESPONSE,
+      air: { ...PLAN_RESPONSE.air, index: { ...PLAN_RESPONSE.air.index, category: 'ख़राब वायु गुणवत्ता' } },
+    };
+    renderResults(hindi, HINDI_REQUEST);
+    const heading = screen.getByRole('heading', { name: 'ख़राब वायु गुणवत्ता' });
+    expect(heading.querySelector('[lang="hi"]')).not.toBeNull();
   });
 
   it('survives an unknown severity level instead of crashing', () => {

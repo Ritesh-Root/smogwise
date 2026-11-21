@@ -29,10 +29,38 @@ const savings = (a) =>
   (a.pm25SavedGWeek > 0 ? `, and ${a.pm25SavedGWeek} g less PM2.5 a week` : '');
 
 /**
- * The numbers behind the advice. All figures come from the server's deterministic impact engine.
- * @param {import('../types.js').Impact} props
+ * Why no switch is suggested. Walking or cycling has nothing cleaner to switch to; any other mode always
+ * has, so an empty list there means no travel this week or trips too short for a saving to show.
+ * @param {import('../types.js').CommuteImpact} commute
  */
-export function ImpactView({ commute, outdoor }) {
+function noSwitchMessage({ mode, weeklyKm }) {
+  if (weeklyKm === 0) return 'No commute this week, so there are no travel emissions to cut.';
+  if (mode === 'walk_cycle') return 'Walking and cycling are already the cleanest ways to travel.';
+  return 'Your trips are short, so switching would save less than 0.1 kg of CO2 a week.';
+}
+
+/**
+ * The cleanest daytime hour compared with the dirtiest. When the forecast is flat there is nothing to compare.
+ * @param {import('../types.js').OutdoorImpact} outdoor
+ * @param {string | null} [timeZone]
+ */
+function outdoorStat({ best, worst, reductionPercent }, timeZone) {
+  if (reductionPercent === 0) {
+    return { value: 'About the same all day', note: `AQI ${best.aqi} through the daytime hours` };
+  }
+  return {
+    value: `${reductionPercent}% cleaner`,
+    note:
+      `at ${formatHour(best.time, timeZone)} (AQI ${best.aqi}) ` +
+      `than at ${formatHour(worst.time, timeZone)} (AQI ${worst.aqi})`,
+  };
+}
+
+/**
+ * The numbers behind the advice. All figures come from the server's deterministic impact engine.
+ * @param {import('../types.js').Impact & {timeZone?: string | null}} props
+ */
+export function ImpactView({ commute, outdoor, timeZone }) {
   return (
     <Card padding={6}>
       <VStack gap={5}>
@@ -41,20 +69,14 @@ export function ImpactView({ commute, outdoor }) {
           <Stat
             heading="Your commute emits"
             value={`${commute.co2KgWeek} kg CO2`}
-            note={`each week, over ${commute.weeklyKm} km by ${commute.label.toLowerCase()}`}
+            note={`each week, over ${commute.weeklyKm} km ${commute.trip}`}
           />
           <Stat
             heading="Exhaust fine particles"
             value={`${commute.pm25GWeek} g PM2.5`}
             note="each week, from the same trips"
           />
-          {outdoor && (
-            <Stat
-              heading="Cleanest daytime hour"
-              value={`${outdoor.reductionPercent}% cleaner`}
-              note={`at ${formatHour(outdoor.best.time)} (AQI ${outdoor.best.aqi}) than at ${formatHour(outdoor.worst.time)} (AQI ${outdoor.worst.aqi})`}
-            />
-          )}
+          {outdoor && <Stat heading="Cleanest daytime hour" {...outdoorStat(outdoor, timeZone)} />}
         </Grid>
         {commute.alternatives.length > 0 ? (
           <VStack gap={2}>
@@ -71,7 +93,7 @@ export function ImpactView({ commute, outdoor }) {
             </List>
           </VStack>
         ) : (
-          <Text>You already use one of the lowest-emission ways to travel.</Text>
+          <Text>{noSwitchMessage(commute)}</Text>
         )}
         <Text type="supporting">
           Travel figures are estimates from typical per-kilometre emission factors, for comparing options.

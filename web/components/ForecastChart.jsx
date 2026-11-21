@@ -23,10 +23,10 @@ const COLUMNS = [
 /**
  * 24-hour forecast as bars coloured by severity. It is a data chart rather than an icon, so it is drawn
  * as SVG. The chart is one image with a text summary, and the same data is available as a table, so
- * nothing depends on seeing colour or the drawing.
- * @param {{forecast: import('../types.js').ForecastHour[]}} props
+ * nothing depends on seeing colour or the drawing. Times are local to the place the plan is for.
+ * @param {{forecast: import('../types.js').ForecastHour[], timeZone?: string | null}} props
  */
-export function ForecastChart({ forecast }) {
+export function ForecastChart({ forecast, timeZone }) {
   if (forecast.length === 0) {
     return (
       <Card padding={6}>
@@ -37,7 +37,7 @@ export function ForecastChart({ forecast }) {
       </Card>
     );
   }
-  const { worstBadness, summary, rows } = summariseForecast(forecast);
+  const { worstBadness, summary, rows } = summariseForecast(forecast, timeZone);
   const width = forecast.length * (BAR + GAP);
   return (
     <Card padding={6}>
@@ -66,9 +66,9 @@ export function ForecastChart({ forecast }) {
           })}
         </svg>
         <HStack justify="between">
-          <Text type="supporting">{formatHour(forecast[0].time)}</Text>
-          <Text type="supporting">{formatHour(forecast[Math.floor(forecast.length / 2)].time)}</Text>
-          <Text type="supporting">{formatHour(forecast.at(-1).time)}</Text>
+          <Text type="supporting">{formatHour(forecast[0].time, timeZone)}</Text>
+          <Text type="supporting">{formatHour(forecast[Math.floor(forecast.length / 2)].time, timeZone)}</Text>
+          <Text type="supporting">{formatHour(forecast.at(-1).time, timeZone)}</Text>
         </HStack>
         <Text type="supporting">Taller bars mean more polluted air. {summary}</Text>
         <Collapsible
@@ -79,13 +79,7 @@ export function ForecastChart({ forecast }) {
           }
           defaultIsOpen={false}
         >
-          <Table
-            aria-label="Hourly air quality forecast"
-            data={rows}
-            columns={COLUMNS}
-            idKey="time"
-            density="compact"
-          />
+          <Table aria-label="Hourly air quality forecast" data={rows} columns={COLUMNS} idKey="id" density="compact" />
         </Collapsible>
       </VStack>
     </Card>

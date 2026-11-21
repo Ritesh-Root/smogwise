@@ -19,7 +19,8 @@ const SENDERS = {
 
 /**
  * Follow-up questions answered from the same live air data and household profile as the plan.
- * A question that fails is taken back out of the conversation and put back in the box so it can be retried.
+ * A question that fails is taken back out of the conversation and put back in the box so it can be
+ * retried. Asking a suggested question never throws away something the user is typing.
  * @param {{planRequest: import('../types.js').PlanRequest}} props
  */
 export function Chat({ planRequest }) {
@@ -36,7 +37,8 @@ export function Chat({ planRequest }) {
     const question = text.trim();
     if (question.length < LIMITS.questionMin || isAsking) return;
     setError('');
-    setDraft('');
+    // A question sent from the box leaves it; a suggestion leaves the user's own draft alone.
+    setDraft((current) => (current.trim() === question ? '' : current));
     setIsAsking(true);
     const history = turns.map(({ role, text: turnText }) => ({ role, text: turnText }));
     const asked = { id: nextId.current++, role: 'user', text: question };
@@ -46,7 +48,7 @@ export function Chat({ planRequest }) {
       setTurns((previous) => [...previous, { id: nextId.current++, role: 'model', text: answer }]);
     } catch (failure) {
       setTurns((previous) => previous.filter((turn) => turn.id !== asked.id));
-      setDraft(question);
+      setDraft((current) => (current.trim() ? current : question));
       setError(failure.message);
     } finally {
       setIsAsking(false);

@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import request from 'supertest';
 import { HttpError, UpstreamError } from '../src/errors.js';
-import { PLAN, PLAN_REQUEST_BODY, testApp } from './helpers.js';
+import { createAssistant } from '../src/services/assistant.js';
+import { createCallBudget } from '../src/services/budget.js';
+import { PLAN, PLAN_REQUEST_BODY, SNAPSHOT, testApp } from './helpers.js';
 
 const chatBody = (extra = {}) => ({ ...PLAN_REQUEST_BODY, question: 'When can we walk?', ...extra });
 
@@ -41,6 +43,17 @@ describe('static files and headers', () => {
     const response = await request(testApp().app).get('/assets/missing.js').expect(404);
     assert.equal(response.body.error, 'Not found');
   });
+
+  it('answers a path that climbs out of the assets folder, or an unsupported charset, as a client error', async () => {
+    const { app, calls } = testApp();
+    await request(app).get('/assets/%2e%2e/index.html').expect(403);
+    await request(app)
+      .post('/api/plan')
+      .set('Content-Type', 'application/json; charset=latin1')
+      .send(JSON.stringify(PLAN_REQUEST_BODY))
+      .expect(415);
+    assert.equal(calls.logs.length, 0);
+  });
 });
 
 describe('GET /api/location', () => {
@@ -67,7 +80,7 @@ describe('POST /api/plan', () => {
     const response = await request(app).post('/api/plan').send(PLAN_REQUEST_BODY).expect(200);
     assert.deepEqual(response.body.plan, PLAN);
     assert.equal(response.body.air.severity, 4);
-    assert.equal(response.body.air.severityLabel, 'Very poor');
+    assert.equal(response.body.air.index.category, 'Very poor');
     assert.deepEqual(
       response.body.air.forecast.map((h) => h.severity),
       [4, 2, 1],
@@ -226,11 +239,32 @@ describe('cost controls', () => {
     await request(app).get('/api/location').query({ q: 'Delhi' }).expect(200);
   });
 
-  it('stops all model calls once the hourly budget is spent', async () => {
-    const { app, calls } = testApp({ modelCallsPerHour: 1 });
+  it('spends the hourly model budget only on real model calls, then answers 503 with Retry-After', async () => {
+    let modelCalls = 0;
+    const ai = { models: { generateContent: async () => (modelCalls++, { text: JSON.stringify(PLAN) }) } };
+    let airIsDown = true;
+    const airQuality = {
+      getSnapshot: async () => {
+        if (airIsDown) {
+          airIsDown = false;
+          throw new UpstreamError('Air Quality API responded 503');
+        }
+        return SNAPSHOT;
+      },
+    };
+    const assistant = createAssistant({ ai, model: 'test-model', budget: createCallBudget({ limit: 1 }) });
+    const { app } = testApp({ assistant, airQuality });
+
+    // None of these reach Gemini, so none may use up the budget.
+    await request(app).get('/api/plan').expect(404);
+    await request(app).post('/api/plan').set('Content-Type', 'application/json').send('{oops').expect(400);
+    await request(app).post('/api/plan').send({}).expect(400);
+    await request(app).post('/api/plan').send(PLAN_REQUEST_BODY).expect(502);
+
     await request(app).post('/api/plan').send(PLAN_REQUEST_BODY).expect(200);
     const blocked = await request(app).post('/api/plan').send(PLAN_REQUEST_BODY).expect(503);
+    assert.match(blocked.body.error, /very busy/);
     assert.ok(Number(blocked.headers['retry-after']) > 0);
-    assert.equal(calls.plan.length, 1);
+    assert.equal(modelCalls, 1);
   });
 });

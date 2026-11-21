@@ -15,6 +15,8 @@ const Chat = lazy(() => import('./Chat.jsx').then((module) => ({ default: module
 
 /**
  * Everything shown after a plan is built. Loaded lazily so the first paint only carries the form.
+ * The app mounts a fresh copy for each new plan, so the chat never carries turns from another
+ * household profile or language.
  * @param {{
  *   result: import('../types.js').PlanResult,
  *   planRequest: import('../types.js').PlanRequest,
@@ -43,8 +45,8 @@ export default function Results({ result, planRequest, announce }) {
     <VStack ref={containerRef} tabIndex={-1} role="region" aria-label="Your clean-air plan" gap={5} className="results">
       <AirNow location={result.location} air={result.air} groupAdvice={result.groupAdvice} language={language} />
       <PlanView plan={result.plan} language={language} />
-      <ImpactView commute={result.impact.commute} outdoor={result.impact.outdoor} />
-      <ForecastChart forecast={result.air.forecast} />
+      <ImpactView commute={result.impact.commute} outdoor={result.impact.outdoor} timeZone={result.location.timeZone} />
+      <ForecastChart forecast={result.air.forecast} timeZone={result.location.timeZone} />
       <HStack>
         <Button label="Copy plan to share" variant="secondary" onClick={copyPlan} />
       </HStack>
@@ -56,7 +58,7 @@ export default function Results({ result, planRequest, announce }) {
             </VStack>
           }
         >
-          <Chat key={`${planRequest.lat},${planRequest.lng}`} planRequest={planRequest} />
+          <Chat planRequest={planRequest} />
         </Suspense>
       </ErrorBoundary>
     </VStack>

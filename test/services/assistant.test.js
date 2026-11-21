@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { HttpError, UpstreamError } from '../../src/errors.js';
+import { BudgetExceededError, HttpError, UpstreamError } from '../../src/errors.js';
 import { createAssistant } from '../../src/services/assistant.js';
+import { createCallBudget } from '../../src/services/budget.js';
 import { CONTEXT, PLAN } from '../helpers.js';
 
 const NOW = new Date('2026-11-18T05:00:00Z');
@@ -9,7 +10,7 @@ const fakeAi = (text) => {
   const calls = [];
   return { calls, models: { generateContent: async (request) => (calls.push(request), { text }) } };
 };
-const assistant = (ai) => createAssistant({ ai, model: 'test-model', now: () => NOW });
+const assistant = (ai, budget) => createAssistant({ ai, model: 'test-model', budget, now: () => NOW });
 
 describe('assistant: plan', () => {
   it('requests schema-constrained JSON, grounded in the context, with safety settings and a timeout', async () => {
@@ -83,6 +84,14 @@ describe('assistant: timeouts', () => {
     const ai = sequence(new Error('quota exceeded'), JSON.stringify(PLAN));
     await assert.rejects(assistant(ai).generatePlan(CONTEXT), UpstreamError);
     assert.equal(ai.calls.length, 1);
+  });
+
+  it('charges every attempt, the retry included, to the hourly budget', async () => {
+    const ai = sequence(timeout(), JSON.stringify(PLAN), JSON.stringify(PLAN));
+    const budget = createCallBudget({ limit: 2 });
+    await assistant(ai, budget).generatePlan(CONTEXT);
+    await assert.rejects(assistant(ai, budget).generatePlan(CONTEXT), BudgetExceededError);
+    assert.equal(ai.calls.length, 2);
   });
 });
 
