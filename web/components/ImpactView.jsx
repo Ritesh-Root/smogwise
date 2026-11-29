@@ -24,9 +24,10 @@ function Stat({ heading, value, note }) {
 }
 
 /** What a switch saves each week: CO2 always, and fine particles when the switch cuts them too. */
-const savings = (a) =>
-  `Saves ${a.co2SavedKgWeek} kg CO2 a week, ${a.co2SavedKgYear} kg a year` +
-  (a.pm25SavedGWeek > 0 ? `, and ${a.pm25SavedGWeek} g less PM2.5 a week` : '');
+const savings = (a) => {
+  const particles = a.pm25SavedGWeek > 0 ? `, and ${a.pm25SavedGWeek} g less PM2.5 a week` : '';
+  return `Saves ${a.co2SavedKgWeek} kg CO2 a week, ${a.co2SavedKgYear} kg a year${particles}`;
+};
 
 /**
  * Why no switch is suggested. Walking or cycling has nothing cleaner to switch to; any other mode always

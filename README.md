@@ -39,6 +39,19 @@ A GenAI assistant that helps families and communities get through severe winter 
   <img src="docs/images/air-now-phone-dark.png" alt="The air quality card on a phone in dark mode" width="30%">
 </p>
 
+## Documentation
+
+| Criterion | Evidence |
+| --- | --- |
+| Code quality | [CODE_QUALITY.md](CODE_QUALITY.md): architecture, design decisions, lint-enforced limits |
+| Security | [SECURITY.md](SECURITY.md): threats, controls and the tests that prove them |
+| Efficiency | [EFFICIENCY.md](EFFICIENCY.md): caching, parallel calls, code splitting, measured latency |
+| Testing | [TESTING.md](TESTING.md): 197 tests in three layers, suite by suite |
+| Accessibility | [ACCESSIBILITY.md](ACCESSIBILITY.md): WCAG 2.2 AA measures and how they are checked |
+| Problem statement alignment | [PROBLEM_ALIGNMENT.md](PROBLEM_ALIGNMENT.md): each requirement mapped to code |
+
+Also: [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
+
 ## How it works
 
 ```
@@ -174,7 +187,7 @@ src/services/            Air Quality, Geocoding, Time Zone and Gemini clients; h
                          the shared upstream fetch, and the TTL cache
 src/shared/options.js    choices and labels used by both the server and the form
 src/constants.js         limits and timings, also used by the form
-web/                     React client: App, components/, hooks/, API client, formatting
+web/                     React client: App, components/, hooks/ (usePlace, useLocate, usePlan, useChat), API client, formatting
 test/                    API tests (node:test), mirroring src/
 web/test/                UI tests (Vitest)
 e2e/                     browser tests (Playwright) and the fake-data server they use

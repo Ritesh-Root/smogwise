@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react';
-import { findPlace, reversePlace } from '../api.js';
-import { GEOLOCATION_OPTIONS } from '../constants.js';
+import { useState } from 'react';
+import { findPlace } from '../api.js';
 import { validatePlace } from '../validation.js';
+import { useLocate } from './useLocate.js';
 
 /**
  * The place the household lives: the text in the field, its validation message, and the looked-up
@@ -14,17 +14,18 @@ export function usePlace(announce) {
   const [error, setError] = useState('');
   /** @type {[import('../types.js').ResolvedPlace | null, Function]} */
   const [place, setPlace] = useState(null);
-  const [isLocating, setIsLocating] = useState(false);
-  /** Counts location requests; only the latest one, not cancelled by typing, may fill the field. */
-  const locateRequest = useRef(0);
+  const location = useLocate({
+    announce,
+    onFound: (found) => {
+      setText(found.label);
+      setPlace({ ...found, typed: found.label });
+    },
+    onError: setError,
+  });
 
   /** @param {string} value */
   function onChange(value) {
-    if (isLocating) {
-      locateRequest.current += 1;
-      setIsLocating(false);
-      announce('');
-    }
+    location.cancel();
     setText(value);
     setError('');
     if (place && place.typed !== value.trim()) setPlace(null);
@@ -65,39 +66,8 @@ export function usePlace(announce) {
   /** Fill the field from the browser's location. */
   function locate() {
     setError('');
-    if (!navigator.geolocation) {
-      setError('Your browser cannot share location. Type your city instead.');
-      return;
-    }
-    const request = ++locateRequest.current;
-    const isCurrent = () => request === locateRequest.current;
-    setIsLocating(true);
-    announce('Asking your browser for your location...');
-    navigator.geolocation.getCurrentPosition(
-      async ({ coords }) => {
-        try {
-          const found = await reversePlace(coords.latitude, coords.longitude);
-          if (!isCurrent()) return;
-          setText(found.label);
-          setPlace({ ...found, typed: found.label });
-          announce(`Location set to ${found.label}.`);
-        } catch (failure) {
-          if (!isCurrent()) return;
-          announce('');
-          setError(failure.message);
-        } finally {
-          if (isCurrent()) setIsLocating(false);
-        }
-      },
-      () => {
-        if (!isCurrent()) return;
-        setIsLocating(false);
-        announce('');
-        setError('We could not get your location. Type your city instead.');
-      },
-      GEOLOCATION_OPTIONS,
-    );
+    location.locate();
   }
 
-  return { text, error, isLocating, onChange, onBlur, validate, resolve, locate };
+  return { text, error, isLocating: location.isLocating, onChange, onBlur, validate, resolve, locate };
 }

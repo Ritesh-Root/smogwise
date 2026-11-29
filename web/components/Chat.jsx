@@ -8,9 +8,8 @@ import { Markdown } from '@astryxdesign/core/Markdown';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
-import { useRef, useState } from 'react';
-import { askQuestion } from '../api.js';
-import { DISCLAIMER, LIMITS, SUGGESTED_QUESTIONS } from '../constants.js';
+import { DISCLAIMER, SUGGESTED_QUESTIONS } from '../constants.js';
+import { useChat } from '../hooks/useChat.js';
 
 const SENDERS = {
   user: { sender: 'user', name: 'You' },
@@ -18,42 +17,31 @@ const SENDERS = {
 };
 
 /**
+ * One turn as a chat message: the user's words as plain text, an answer as Markdown marked with the plan's language.
+ * @param {{id: number, role: 'user' | 'model', text: string}} turn
+ * @param {string} language
+ */
+const renderTurn = (turn, language) => (
+  <ChatMessage key={turn.id} {...SENDERS[turn.role]}>
+    <ChatMessageBubble>
+      {turn.role === 'user' ? (
+        <Text>{turn.text}</Text>
+      ) : (
+        <VStack lang={language}>
+          <Markdown headingLevelStart={3}>{turn.text}</Markdown>
+        </VStack>
+      )}
+    </ChatMessageBubble>
+  </ChatMessage>
+);
+
+/**
  * Follow-up questions answered from the same live air data and household profile as the plan.
- * A question that fails is taken back out of the conversation and put back in the box so it can be
- * retried. Asking a suggested question never throws away something the user is typing.
  * @param {{planRequest: import('../types.js').PlanRequest}} props
  */
 export function Chat({ planRequest }) {
   const language = planRequest.profile.language;
-  /** @type {[Array<{id: number, role: 'user' | 'model', text: string}>, Function]} */
-  const [turns, setTurns] = useState([]);
-  const [draft, setDraft] = useState('');
-  const [isAsking, setIsAsking] = useState(false);
-  const [error, setError] = useState('');
-  const nextId = useRef(0);
-
-  /** @param {string} text */
-  async function ask(text) {
-    const question = text.trim();
-    if (question.length < LIMITS.questionMin || isAsking) return;
-    setError('');
-    // A question sent from the box leaves it; a suggestion leaves the user's own draft alone.
-    setDraft((current) => (current.trim() === question ? '' : current));
-    setIsAsking(true);
-    const history = turns.map(({ role, text: turnText }) => ({ role, text: turnText }));
-    const asked = { id: nextId.current++, role: 'user', text: question };
-    setTurns((previous) => [...previous, asked]);
-    try {
-      const { answer } = await askQuestion(planRequest, question, history);
-      setTurns((previous) => [...previous, { id: nextId.current++, role: 'model', text: answer }]);
-    } catch (failure) {
-      setTurns((previous) => previous.filter((turn) => turn.id !== asked.id));
-      setDraft((current) => (current.trim() ? current : question));
-      setError(failure.message);
-    } finally {
-      setIsAsking(false);
-    }
-  }
+  const chat = useChat(planRequest);
 
   return (
     <Card padding={6}>
@@ -61,24 +49,12 @@ export function Chat({ planRequest }) {
         <Heading level={2}>Ask a follow-up</Heading>
         <HStack gap={2} wrap="wrap">
           {SUGGESTED_QUESTIONS.map((question) => (
-            <Button key={question} label={question} variant="secondary" size="sm" onClick={() => ask(question)} />
+            <Button key={question} label={question} variant="secondary" size="sm" onClick={() => chat.ask(question)} />
           ))}
         </HStack>
-        <ChatMessageList isStreaming={isAsking} aria-label="Conversation with SmogWise">
-          {turns.map((turn) => (
-            <ChatMessage key={turn.id} {...SENDERS[turn.role]}>
-              <ChatMessageBubble>
-                {turn.role === 'user' ? (
-                  <Text>{turn.text}</Text>
-                ) : (
-                  <VStack lang={language}>
-                    <Markdown headingLevelStart={3}>{turn.text}</Markdown>
-                  </VStack>
-                )}
-              </ChatMessageBubble>
-            </ChatMessage>
-          ))}
-          {isAsking && (
+        <ChatMessageList isStreaming={chat.isAsking} aria-label="Conversation with SmogWise">
+          {chat.turns.map((turn) => renderTurn(turn, language))}
+          {chat.isAsking && (
             <ChatMessage {...SENDERS.model}>
               <ChatMessageBubble>
                 <Spinner size="sm" label="Checking the air data..." />
@@ -86,12 +62,12 @@ export function Chat({ planRequest }) {
             </ChatMessage>
           )}
         </ChatMessageList>
-        {error && <Banner role="alert" status="error" title={error} />}
+        {chat.error && <Banner role="alert" status="error" title={chat.error} />}
         <ChatComposer
-          value={draft}
-          onChange={setDraft}
-          onSubmit={ask}
-          isDisabled={isAsking}
+          value={chat.draft}
+          onChange={chat.setDraft}
+          onSubmit={chat.ask}
+          isDisabled={chat.isAsking}
           placeholder="e.g. Is it safe for my son to play cricket at 5 pm?"
         />
         <Text type="supporting">{DISCLAIMER}</Text>
